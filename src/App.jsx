@@ -188,8 +188,15 @@ function ProductPage({ id, user, token, requireAuth, go, flash, open }) {
   const [plan, setPlan] = useState('Professional');
   const [reviewText, setReviewText] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
-  const load = () => api('/api/products/' + id).then(setData).catch((e) => flash(e.message));
-  useEffect(() => { load(); }, [id]);
+  const [error, setError] = useState('');
+  const load = () => api('/api/products/' + id).then((d) => { setData(d); setError(''); }).catch((e) => { setError(e.message); flash(e.message); });
+  useEffect(() => { setData(null); setError(''); load(); }, [id]);
+  if (!data && error) return (
+    <main className="page">
+      <button className="ghost" onClick={() => go('catalog')}>← Back to catalog</button>
+      <div className="card empty"><p>{error}</p><button className="primary" onClick={load}>Try again</button></div>
+    </main>
+  );
   if (!data) return <main className="page"><p className="muted">Loading product…</p></main>;
   const p = data.product;
   const subscribe = () => { if (requireAuth()) go('checkout', { product: p, plan, billing }); };

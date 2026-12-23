@@ -15,8 +15,15 @@ const now = () => new Date().toISOString();
 const daysFromNow = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
 const CATEGORIES = ['ERP', 'E-Commerce', 'Education', 'Healthcare', 'Finance', 'Productivity', 'Realtime', 'Media'];
 
+/* Seed IDs must be deterministic: on Vercel each serverless instance seeds
+   its own /tmp copy, so random UUIDs would differ between the instance that
+   served the catalog list and the one serving the product detail (404). */
+const slugId = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const SEED_USER_IDS = { 'buyer@softstack.app': 'user-demo-buyer', 'seller@softstack.app': 'user-demo-seller', 'admin@softstack.app': 'user-platform-admin' };
+const SEED_PRODUCT_NAMES = ['BazarERP', 'SutaERP', 'ShebaERP', 'BazaarBD', 'CodePath', 'StreamBD', 'FoodFleet', 'ClinicCare', 'DevBoard', 'Khoroch', 'CollabBoard', 'Bondhu Porikkha'];
+
 function seed() {
-  const buyerId = id(), sellerId = id(), adminId = id();
+  const buyerId = SEED_USER_IDS['buyer@softstack.app'], sellerId = SEED_USER_IDS['seller@softstack.app'], adminId = SEED_USER_IDS['admin@softstack.app'];
   const users = [
     { id: buyerId, name: 'Demo Buyer', email: 'buyer@softstack.app', role: 'buyer', vendorName: '', passwordHash: bcrypt.hashSync('Demo@123', 10), createdAt: now() },
     { id: sellerId, name: 'Demo Seller', email: 'seller@softstack.app', role: 'seller', vendorName: 'SoftStack Studio', passwordHash: bcrypt.hashSync('Demo@123', 10), createdAt: now() },
@@ -28,7 +35,7 @@ function seed() {
     { name: 'Enterprise', monthly: e, yearly: e * 10 },
   ];
   const P = (name, vendor, ownerId, category, tagline, description, features, s, p, e, rating, reviewsCount, subscribers, trialDays, monogram, color, demoUrl, featured, ageDays) => ({
-    id: id(), name, vendor, ownerId, category, tagline, description, features,
+    id: slugId(name), name, vendor, ownerId, category, tagline, description, features,
     plans: plans(s, p, e), rating, reviewsCount, subscribers, delivery: 'SaaS',
     trialDays, monogram, color, demoUrl, status: 'approved', featured: !!featured,
     createdAt: daysFromNow(-ageDays),
@@ -49,11 +56,11 @@ function seed() {
   ];
   const byName = (n) => products.find((p) => p.name === n);
   const subs = [
-    { id: id(), userId: buyerId, productId: byName('BazarERP').id, plan: 'Professional', billing: 'monthly', amount: 3490, status: 'active', startedAt: daysFromNow(-12), renewDate: daysFromNow(18) },
-    { id: id(), userId: buyerId, productId: byName('Khoroch').id, plan: 'Starter', billing: 'monthly', amount: 190, status: 'trial', startedAt: daysFromNow(-3), renewDate: daysFromNow(11) },
+    { id: 'sub-seed-bazarerp', userId: buyerId, productId: byName('BazarERP').id, plan: 'Professional', billing: 'monthly', amount: 3490, status: 'active', startedAt: daysFromNow(-12), renewDate: daysFromNow(18) },
+    { id: 'sub-seed-khoroch', userId: buyerId, productId: byName('Khoroch').id, plan: 'Starter', billing: 'monthly', amount: 190, status: 'trial', startedAt: daysFromNow(-3), renewDate: daysFromNow(11) },
   ];
   const invoices = subs.map((s, i) => ({
-    id: id(), number: 'INV-2026-' + (1001 + i), userId: buyerId, subscriptionId: s.id,
+    id: 'invoice-seed-' + (1001 + i), number: 'INV-2026-' + (1001 + i), userId: buyerId, subscriptionId: s.id,
     productName: byName(i === 0 ? 'BazarERP' : 'Khoroch').name, plan: s.plan, billing: s.billing,
     amount: s.amount, status: s.status === 'trial' ? 'trial' : 'paid', date: s.startedAt,
   }));
@@ -66,14 +73,38 @@ function seed() {
     ['DevBoard', 'Mim Chowdhury', 5, 'Our whole team moved from spreadsheets in a day.'],
   ];
   const reviews = reviewSeed.map(([pn, name, rating, text], i) => ({
-    id: id(), productId: byName(pn).id, userId: null, name, rating, text, createdAt: daysFromNow(-(30 - i * 4)),
+    id: 'review-seed-' + (i + 1), productId: byName(pn).id, userId: null, name, rating, text, createdAt: daysFromNow(-(30 - i * 4)),
   }));
   return { users, products, subscriptions: subs, invoices, reviews, invoiceSeq: 1003 };
+}
+
+/* Older data files carry random seed IDs; remap them to the deterministic
+   ones (and every reference) so a warm instance cannot serve stale IDs. */
+function migrateSeedIds(data) {
+  const remap = new Map();
+  for (const u of data.users || []) {
+    const fixed = SEED_USER_IDS[u.email];
+    if (fixed && u.id !== fixed) { remap.set(u.id, fixed); u.id = fixed; }
+  }
+  for (const p of data.products || []) {
+    if (SEED_PRODUCT_NAMES.includes(p.name)) {
+      const fixed = slugId(p.name);
+      if (p.id !== fixed) { remap.set(p.id, fixed); p.id = fixed; }
+    }
+  }
+  if (!remap.size) return false;
+  const fix = (v) => remap.get(v) || v;
+  for (const p of data.products || []) p.ownerId = p.ownerId ? fix(p.ownerId) : p.ownerId;
+  for (const s of data.subscriptions || []) { s.userId = fix(s.userId); s.productId = fix(s.productId); }
+  for (const i of data.invoices || []) i.userId = fix(i.userId);
+  for (const r of data.reviews || []) { r.productId = fix(r.productId); if (r.userId) r.userId = fix(r.userId); }
+  return true;
 }
 
 let db;
 if (fs.existsSync(DATA_FILE)) {
   db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  if (migrateSeedIds(db)) save();
 } else {
   db = seed();
   save();
