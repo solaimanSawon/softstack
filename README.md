@@ -1,6 +1,6 @@
 # SoftStack — Software Marketplace
 
-**▶ Live Demo: [https://softstack-eight.vercel.app](https://softstack-eight.vercel.app)**
+**▶ Live Demo: [https://softstackbd.vercel.app](https://softstackbd.vercel.app)**
 
 A professional software marketplace (AWS Marketplace-style) for Bangladeshi businesses: discover, compare and subscribe to ERP, e-commerce, healthcare, finance and productivity software — with seller listings, admin approval, free trials, invoices and 15% platform commission.
 
